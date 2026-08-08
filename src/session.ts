@@ -31,9 +31,6 @@ const OUT_OF_REACH = "can only message parent, siblings, and direct subagents";
 const MAX_NAME = 64;
 const MAX_MESSAGE = 16_384;
 const MAX_PROMPT = 256 * 1024;
-const MAX_MODEL_SELECTOR = 512;
-const MAX_PENDING_MESSAGES = 20;
-const MAX_MODEL_SEARCH_LIMIT = 20;
 
 interface Options {
 	pi: ExtensionAPI;
@@ -66,7 +63,7 @@ export interface SubagentInfo {
 
 type Request =
 	| { type: "rlm.run"; prompt: unknown; name?: unknown; model?: unknown }
-	| { type: "rlm.find_models"; query: unknown; limit: unknown }
+	| { type: "rlm.find_models"; query: unknown }
 	| { type: "rlm.list_subagents" }
 	| { type: "rlm.delete_subagent"; target: unknown }
 	| { type: "agent_message.send"; message: unknown; receiver_role: unknown; receiver_name?: unknown }
@@ -174,7 +171,7 @@ export class SessionRuntime implements KernelHost {
 				const starting = this.spawn(
 					text(req.prompt, "prompt", MAX_PROMPT),
 					req.name == null ? undefined : agentName(req.name, "name"),
-					req.model == null ? undefined : text(req.model, "model", MAX_MODEL_SELECTOR),
+					req.model == null ? undefined : text(req.model, "model"),
 					signal,
 				);
 				this.starting.add(starting);
@@ -186,13 +183,15 @@ export class SessionRuntime implements KernelHost {
 			}
 			case "rlm.find_models": {
 				if (typeof req.query !== "string") throw new Error("query must be a string");
-				const query = req.query.trim();
-				const limit = req.limit;
-				if (typeof limit !== "number" || !Number.isInteger(limit) || limit < 1 || limit > MAX_MODEL_SEARCH_LIMIT) {
-					throw new Error(`limit must be an integer from 1 to ${MAX_MODEL_SEARCH_LIMIT}`);
-				}
-				await this.ctx.modelRegistry.refresh({ signal });
-				return findModelMatches(query, sessionModels(this.ctx), limit);
+				const query = req.query.trim().toLowerCase();
+				return sessionModels(this.ctx)
+					.filter((model) => `${model.provider}/${model.id} ${model.name}`.toLowerCase().includes(query))
+					.map((model) => ({
+						provider: model.provider,
+						id: model.id,
+						name: model.name,
+						selector: `${model.provider}/${model.id}`,
+					}));
 			}
 			case "rlm.list_subagents":
 				return this.listSubagents();
@@ -235,7 +234,6 @@ export class SessionRuntime implements KernelHost {
 		if (this.depth >= this.maxDepth) throw new Error(`Sub-agent depth limit reached (${this.depth}/${this.maxDepth})`);
 		let model = this.ctx.model;
 		if (modelSelector) {
-			await this.ctx.modelRegistry.refresh({ signal });
 			model = sessionModels(this.ctx).find(({ provider, id }) => `${provider}/${id}` === modelSelector);
 			if (!model) throw new Error(`Sub-agent model is unavailable: ${modelSelector}`);
 		}
@@ -417,10 +415,6 @@ export class SessionRuntime implements KernelHost {
 			delete subagent.agent;
 			throw new Error(`Sub-agent ${JSON.stringify(subagent.name)} is no longer available`);
 		}
-		if (agent.session.pendingMessageCount >= MAX_PENDING_MESSAGES) {
-			throw new Error(`Sub-agent ${JSON.stringify(subagent.name)} already has ${MAX_PENDING_MESSAGES} queued messages`);
-		}
-
 		const queued = agent.session.isStreaming;
 		const label =
 			fromRelationship === "sibling" ? `Message from sibling ${from.name}` : `Message from parent ${from.name}`;
@@ -601,19 +595,6 @@ function sortedSubagents(subagents: Iterable<Subagent>): Subagent[] {
 	return [...subagents].sort((left, right) => left.name.localeCompare(right.name));
 }
 
-export function findModelMatches(query: string, models: Model<Api>[], limit: number) {
-	const needle = query.toLowerCase();
-	return models
-		.filter((model) => !needle || `${model.provider}/${model.id} ${model.name}`.toLowerCase().includes(needle))
-		.slice(0, limit)
-		.map((model) => ({
-			provider: model.provider,
-			id: model.id,
-			name: model.name,
-			selector: `${model.provider}/${model.id}`,
-		}));
-}
-
 function sessionModels(ctx: ExtensionContext): Model<Api>[] {
 	return ctx.scopedModels.length ? ctx.scopedModels.map(({ model }) => model) : ctx.modelRegistry.getAvailable();
 }
@@ -663,11 +644,11 @@ function errorMessage(error: unknown): string {
 	return error instanceof Error ? error.message : String(error);
 }
 
-function text(value: unknown, label: string, max: number): string {
+function text(value: unknown, label: string, max?: number): string {
 	if (typeof value !== "string") throw new Error(`${label} must be a string`);
 	const parsed = value.trim();
 	if (!parsed) throw new Error(`${label} must not be empty`);
-	if (parsed.length > max) throw new Error(`${label} must be at most ${max} characters`);
+	if (max !== undefined && parsed.length > max) throw new Error(`${label} must be at most ${max} characters`);
 	return parsed;
 }
 

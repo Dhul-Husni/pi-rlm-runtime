@@ -186,11 +186,8 @@ class RLM:
             )
         )
 
-    async def find_models(self, query: str = "", limit: int = 8) -> list[RLMModel]:
-        return [
-            _model(model)
-            for model in await _request("rlm.find_models", query=query, limit=limit)
-        ]
+    async def find_models(self, query: str = "") -> list[RLMModel]:
+        return [_model(model) for model in await _request("rlm.find_models", query=query)]
 
     async def list_subagents(self) -> list[Subagent]:
         return [_subagent(subagent) for subagent in await _request("rlm.list_subagents")]
