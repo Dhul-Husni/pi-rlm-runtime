@@ -23,6 +23,14 @@ class Subagent:
 
 
 @dataclass(frozen=True, slots=True)
+class RLMModel:
+    provider: str
+    id: str
+    name: str
+    selector: str
+
+
+@dataclass(frozen=True, slots=True)
 class Agent:
     name: str
     id: str
@@ -109,6 +117,17 @@ def _subagent(result: Any) -> Subagent:
     )
 
 
+def _model(result: Any) -> RLMModel:
+    if not isinstance(result, dict):
+        raise TypeError("model must be an object")
+    return RLMModel(
+        provider=_text(result.get("provider"), "provider"),
+        id=_text(result.get("id"), "id"),
+        name=_text(result.get("name"), "name"),
+        selector=_text(result.get("selector"), "selector"),
+    )
+
+
 def _agent_list(result: Any) -> AgentList:
     if not isinstance(result, dict):
         raise TypeError("agent list must be an object")
@@ -151,14 +170,27 @@ def _agent_list(result: Any) -> AgentList:
 
 
 class RLM:
-    async def __call__(self, prompt: str, *, name: str | None = None) -> Subagent:
+    async def __call__(
+        self,
+        prompt: str,
+        *,
+        name: str | None = None,
+        model: str | None = None,
+    ) -> Subagent:
         return _subagent(
             await _request(
                 "rlm.run",
                 prompt=_text(prompt, "prompt"),
                 name=_text(name, "name") if name is not None else None,
+                model=_text(model, "model") if model is not None else None,
             )
         )
+
+    async def find_models(self, query: str = "", limit: int = 8) -> list[RLMModel]:
+        return [
+            _model(model)
+            for model in await _request("rlm.find_models", query=query, limit=limit)
+        ]
 
     async def list_subagents(self) -> list[Subagent]:
         return [_subagent(subagent) for subagent in await _request("rlm.list_subagents")]
@@ -201,4 +233,4 @@ _install_control_handlers()
 rlm = RLM()
 agent_message = AgentMessage()
 
-__all__ = ["Agent", "AgentList", "Subagent", "RelatedAgent", "agent_message", "rlm"]
+__all__ = ["Agent", "AgentList", "RelatedAgent", "RLMModel", "Subagent", "agent_message", "rlm"]

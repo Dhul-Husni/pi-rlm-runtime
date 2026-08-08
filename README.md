@@ -25,7 +25,7 @@ Review this codebase. Use sub-agents to inspect the architecture, runtime,
 and tests in parallel, then reconcile their findings.
 ```
 
-The runtime gives the agent a persistent working environment and the ability to create, message, inspect, and stop sub-agents. Each sub-agent gets its own Pi conversation and working state while sharing the parent model and project directory.
+The runtime gives the agent a persistent working environment and the ability to create, message, inspect, and stop sub-agents. Each sub-agent has its own Pi conversation and state, shares the project directory, and inherits the parent model unless another is selected.
 
 Sub-agents may create further sub-agents. Set the recursion limit when starting Pi:
 
@@ -44,9 +44,11 @@ Active sub-agents appear as a nested tree above the editor. Press `Ctrl+Alt+A` o
 The runtime preloads two Python objects for the agent:
 
 ```python
+models = await rlm.find_models("sonnet")
 reviewer = await rlm(
     "Review the authorization flow and report concrete findings.",
     name="auth-reviewer",
+    model=models[0].selector,
 )
 
 agents = await agent_message.list_agents()
@@ -60,6 +62,8 @@ await rlm.delete_subagent(reviewer)
 ```
 
 `rlm()` returns when the sub-agent starts. Messages and shared files carry results back without copying the sub-agent's full context into its parent. If a sub-agent exits without sending a message, its final response or error is forwarded automatically.
+
+`rlm.find_models()` searches the authenticated models available to Pi. Its selectors are exact; requesting an unavailable model fails instead of choosing a fallback.
 
 `agent_message.send()` accepts `parent`, `sibling`, or `subagent` as `receiver_role`. Messages to more distant agents are relayed through the tree.
 
