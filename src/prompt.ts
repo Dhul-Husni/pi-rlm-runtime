@@ -47,7 +47,7 @@ export function buildPiRlmRuntimePrompt(options: PiRlmRuntimePromptOptions): str
 			"# Delegating to sub-agents",
 			"",
 			"A callable `rlm` is already in the IPython global namespace. `subagent = await rlm('sub-task', name='reviewer')` creates a sub-agent and returns once its task is admitted and running; it never waits for or returns the sub-agent's answer.",
-			"The returned handle has `id`, `name`, `session_dir`, `model`, and `status`. A sub-agent inherits your model. Names must be unique among siblings; omit `name` to generate a readable unique name from the task.",
+			"The returned handle has `id`, `name`, `session_dir`, `model`, and `status`. Sub-agents inherit your model. To choose another, pass `model=` an exact selector from `await rlm.find_models(query)`. Unavailable selectors fail. Names must be unique among siblings; omit `name` to generate a readable unique name from the task.",
 			"Results arrive through agent messages or shared files. If a sub-agent finishes without sending a message, its final answer or failure is forwarded automatically.",
 			"Spawn independent sub-agents in separate calls, keep their handles, and end your turn instead of waiting for completion. Multiple replies may arrive over multiple turns.",
 			"Use `await rlm.list_subagents()` to recover direct sub-agent handles after compaction or a kernel restart. Send follow-ups with `receiver_role='subagent'` and the sub-agent's name.",

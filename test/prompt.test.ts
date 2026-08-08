@@ -28,6 +28,7 @@ test("builds the truthful dynamic pi-rlm-runtime system prompt", () => {
 	assert.match(prompt, /ipython.*only direct tool/i);
 	assert.match(prompt, /preloaded Python globals/);
 	assert.match(prompt, /returns once its task is admitted and running/);
+	assert.match(prompt, /rlm\.find_models/);
 	assert.match(prompt, /You are a sub-agent spawned by root/);
 	assert.match(prompt, /Follow the user's release rules/);
 	assert.match(prompt, /<project_instructions path="\/work\/project\/AGENTS\.md">/);
@@ -35,5 +36,5 @@ test("builds the truthful dynamic pi-rlm-runtime system prompt", () => {
 	assert.match(prompt, /Read a matching skill's file with Python/);
 	assert.doesNotMatch(prompt, /read tool/i);
 	assert.ok(prompt.endsWith("Never publish without permission."));
-	assert.doesNotMatch(prompt, /agent_observe|find_models|refine\.run|rlm\.harness/);
+	assert.doesNotMatch(prompt, /agent_observe|refine\.run|rlm\.harness/);
 });

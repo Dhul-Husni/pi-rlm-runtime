@@ -31,7 +31,9 @@ const OUT_OF_REACH = "can only message parent, siblings, and direct subagents";
 const MAX_NAME = 64;
 const MAX_MESSAGE = 16_384;
 const MAX_PROMPT = 256 * 1024;
+const MAX_MODEL_SELECTOR = 512;
 const MAX_PENDING_MESSAGES = 20;
+const MAX_MODEL_SEARCH_LIMIT = 20;
 
 interface Options {
 	pi: ExtensionAPI;
@@ -63,7 +65,8 @@ export interface SubagentInfo {
 }
 
 type Request =
-	| { type: "rlm.run"; prompt: unknown; name?: unknown }
+	| { type: "rlm.run"; prompt: unknown; name?: unknown; model?: unknown }
+	| { type: "rlm.find_models"; query: unknown; limit: unknown }
 	| { type: "rlm.list_subagents" }
 	| { type: "rlm.delete_subagent"; target: unknown }
 	| { type: "agent_message.send"; message: unknown; receiver_role: unknown; receiver_name?: unknown }
@@ -171,6 +174,7 @@ export class SessionRuntime implements KernelHost {
 				const starting = this.spawn(
 					text(req.prompt, "prompt", MAX_PROMPT),
 					req.name == null ? undefined : agentName(req.name, "name"),
+					req.model == null ? undefined : text(req.model, "model", MAX_MODEL_SELECTOR),
 					signal,
 				);
 				this.starting.add(starting);
@@ -179,6 +183,16 @@ export class SessionRuntime implements KernelHost {
 				} finally {
 					this.starting.delete(starting);
 				}
+			}
+			case "rlm.find_models": {
+				if (typeof req.query !== "string") throw new Error("query must be a string");
+				const query = req.query.trim();
+				const limit = req.limit;
+				if (typeof limit !== "number" || !Number.isInteger(limit) || limit < 1 || limit > MAX_MODEL_SEARCH_LIMIT) {
+					throw new Error(`limit must be an integer from 1 to ${MAX_MODEL_SEARCH_LIMIT}`);
+				}
+				await this.ctx.modelRegistry.refresh({ signal });
+				return findModelMatches(query, sessionModels(this.ctx), limit);
 			}
 			case "rlm.list_subagents":
 				return this.listSubagents();
@@ -212,9 +226,19 @@ export class SessionRuntime implements KernelHost {
 
 	// --- spawn / delete ---
 
-	private async spawn(prompt: string, subagentName: string | undefined, signal: AbortSignal): Promise<SubagentInfo> {
+	private async spawn(
+		prompt: string,
+		subagentName: string | undefined,
+		modelSelector: string | undefined,
+		signal: AbortSignal,
+	): Promise<SubagentInfo> {
 		if (this.depth >= this.maxDepth) throw new Error(`Sub-agent depth limit reached (${this.depth}/${this.maxDepth})`);
-		const model = this.ctx.model;
+		let model = this.ctx.model;
+		if (modelSelector) {
+			await this.ctx.modelRegistry.refresh({ signal });
+			model = sessionModels(this.ctx).find(({ provider, id }) => `${provider}/${id}` === modelSelector);
+			if (!model) throw new Error(`Sub-agent model is unavailable: ${modelSelector}`);
+		}
 		if (!model) throw new Error("Select a Pi model before creating a sub-agent");
 		if (subagentName && (this.findSubagent(subagentName) || this.reservedNames.has(subagentName))) {
 			throw new Error(`A direct sub-agent named ${JSON.stringify(subagentName)} already exists`);
@@ -575,6 +599,23 @@ function status(subagent: Subagent): AgentStatus {
 
 function sortedSubagents(subagents: Iterable<Subagent>): Subagent[] {
 	return [...subagents].sort((left, right) => left.name.localeCompare(right.name));
+}
+
+export function findModelMatches(query: string, models: Model<Api>[], limit: number) {
+	const needle = query.toLowerCase();
+	return models
+		.filter((model) => !needle || `${model.provider}/${model.id} ${model.name}`.toLowerCase().includes(needle))
+		.slice(0, limit)
+		.map((model) => ({
+			provider: model.provider,
+			id: model.id,
+			name: model.name,
+			selector: `${model.provider}/${model.id}`,
+		}));
+}
+
+function sessionModels(ctx: ExtensionContext): Model<Api>[] {
+	return ctx.scopedModels.length ? ctx.scopedModels.map(({ model }) => model) : ctx.modelRegistry.getAvailable();
 }
 
 function modelOf(ctx: ExtensionContext, selector: string): Model<Api> {
