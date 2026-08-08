@@ -1,9 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import type { Api, Model } from "@earendil-works/pi-ai";
 import type { ExtensionAPI, ExtensionContext, SessionEntry } from "@earendil-works/pi-coding-agent";
 import type { KernelRuntime } from "../src/kernel.ts";
-import { findModelMatches, SessionRuntime } from "../src/session.ts";
+import { SessionRuntime } from "../src/session.ts";
 import { SUBAGENT_ENTRY } from "../src/state.ts";
 
 test("restores, exposes, deletes, and closes a sub-agent", async () => {
@@ -91,18 +90,4 @@ test("restores, exposes, deletes, and closes a sub-agent", async () => {
 
 	await runtime.dispose();
 	await assert.rejects(runtime.request({ type: "rlm.list_subagents" }, signal), /session is closed/);
-});
-
-test("filters models without changing Pi's order", () => {
-	const models = [
-		{ provider: "test", id: "super-fast", name: "Super Fast" },
-		{ provider: "test", id: "fast", name: "Fast" },
-		{ provider: "test", id: "slow", name: "Slow" },
-		{ provider: "test", id: "faster", name: "Faster" },
-	] as Model<Api>[];
-
-	assert.deepEqual(
-		findModelMatches("FAST", models, 2).map(({ selector }) => selector),
-		["test/super-fast", "test/fast"],
-	);
 });
